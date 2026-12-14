@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Duschkostnad i realtid — SE3 & Vänersborg</title>
+  <meta name="description" content="Beräkna den verkliga marginalkostnaden per minut för en dusch i elområde SE3 i realtid — jämför luft-vattenvärmepump med frånluftsåtervinning (utetemperatur i Vänersborg) och elberedare." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --primary: #0f172a;
+      --primary-foreground: #f8fafc;
+      --secondary: #f1f5f9;
+      --secondary-foreground: #1e293b;
+      --link: #0284c7;
+      --success: #15803d;
+      --warning: #b45309;
+      --error: #dc2626;
+      --chart-1: #0ea5e9;
+      --chart-2: #f97316;
+      --chart-3: #14b8a6;
+      --chart-4: #64748b;
+      --chart-5: #2563eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --card: #111827;
+        --border: #1f2937;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --primary: #e2e8f0;
+        --primary-foreground: #0f172a;
+        --secondary: #1e293b;
+        --secondary-foreground: #e2e8f0;
+        --link: #38bdf8;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --error: #f87171;
+        --chart-1: #38bdf8;
+        --chart-2: #fb923c;
+        --chart-3: #2dd4bf;
+        --chart-4: #94a3b8;
+        --chart-5: #60a5fa;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      accent-color: var(--primary);
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      opacity: 0.6;
+    }
+    .chart-bar {
+      transition: opacity 150ms ease, filter 150ms ease;
+    }
+    .chart-bar:hover {
+      opacity: 1;
+      filter: brightness(1.12);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6">
+
+    <!-- Top Mode Switcher Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex rounded-xl bg-[var(--card)] border border-[var(--border)] p-1 text-xs" role="tablist" aria-label="Visningsläge">
+        <button id="mode-dashboard-btn" type="button" role="tab" aria-selected="true" class="px-3.5 py-1.5 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] transition-colors cursor-pointer">
+          Hela dashboarden
+        </button>
+        <button id="mode-simple-btn" type="button" role="tab" aria-selected="false" class="px-3.5 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer">
+          Enkel vy
+        </button>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="text-xs text-[var(--muted-foreground)] bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-1.5 tabular-nums">
+          <span id="live-clock">--:--:--</span>
+          <span class="mx-1.5 opacity-40">·</span>
+          <span id="current-slot-label">Intervall --:--</span>
+        </div>
+        <button id="refresh-btn" type="button" class="text-xs font-medium bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--foreground)] border border-[var(--border)] rounded-lg px-3 py-1.5 transition-colors cursor-pointer">
+          Uppdatera
+        </button>
+      </div>
+    </div>
+
+    <!-- Simple View (Single Number Mode) -->
+    <section id="simple-view" aria-label="Enkel kostnadsvy" class="hidden min-h-[68vh] flex flex-col items-center justify-center text-center py-8 space-y-6">
+      <div class="space-y-2">
+        <p class="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]" id="simple-label">
+          Luft-vattenvärmepump · SE3 just nu
+        </p>
+        <div class="flex items-baseline justify-center gap-3">
+          <span id="simple-main-cost" class="text-6xl sm:text-8xl font-semibold tracking-tight tabular-nums text-[var(--foreground)]">--</span>
+          <span class="text-xl sm:text-2xl font-medium text-[var(--muted-foreground)]">kr/min</span>
+        </div>
+        <p class="text-sm sm:text-base text-[var(--muted-foreground)] tabular-nums" id="simple-sub-line">
+          -- öre/min · 10 min dusch: -- kr
+        </p>
+      </div>
+
+      <div class="inline-flex rounded-lg bg-[var(--card)] border border-[var(--border)] p-0.5 text-xs">
+        <button id="simple-metric-hp" type="button" class="px-3 py-1.5 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+          Värmepump
+        </button>
+        <button id="simple-metric-el" type="button" class="px-3 py-1.5 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+          Elberedare
+        </button>
+      </div>
+
+      <div class="text-xs text-[var(--muted-foreground)] space-y-1 tabular-nums">
+        <p id="simple-alt-cost">Elberedare: -- kr/min</p>
+        <p id="simple-meta-line">Vänersborg -- °C · COP -- · Spot -- kr/kWh</p>
+      </div>
+    </section>
+
+    <!-- Full Dashboard View -->
+    <div id="dashboard-view" class="space-y-6">
+
+    <!-- Header -->
+    <header class="border-b border-[var(--border)] pb-5 space-y-1">
+      <p class="text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+        Elområde SE3 · Vänersborg · Realtid
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--foreground)]">
+        Marginalkostnad per duschminut
+      </h1>
+      <p class="text-sm text-[var(--muted-foreground)] max-w-2xl">
+        Verklig rörlig kostnad inkl. spotpris, elnät, energiskatt (2026), moms samt vatten &amp; avlopp — beräknat på ditt uppmätta flöde (<span id="header-flow-summary" class="font-medium text-[var(--foreground)] tabular-nums">1 L på 14 s · 4,29 L/min</span>).
+      </p>
+    </header>
+
+    <!-- Live Status Banner (API & Weather) -->
+    <section aria-label="Aktuella marknads- och väderdata" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs text-[var(--muted-foreground)]">Spotpris SE3 nu</span>
+          <span id="price-source-badge" class="text-xs font-medium text-[var(--muted-foreground)]">Hämtar…</span>
+        </div>
+        <div class="text-lg sm:text-xl font-semibold tabular-nums" id="stat-spot-price">-- kr/kWh</div>
+        <div class="text-xs text-[var(--muted-foreground)] tabular-nums" id="stat-spot-ore">exkl. moms</div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-1">
+        <span class="text-xs text-[var(--muted-foreground)]">Rörligt elpris totalt</span>
+        <div class="text-lg sm:text-xl font-semibold tabular-nums" id="stat-total-el-price">-- kr/kWh</div>
+        <div class="text-xs text-[var(--muted-foreground)] tabular-nums">inkl. skatt, nät, påslag &amp; moms</div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs text-[var(--muted-foreground)]">Vänersborg ute</span>
+          <span id="weather-source-badge" class="text-xs font-medium text-[var(--muted-foreground)]">Hämtar…</span>
+        </div>
+        <div class="text-lg sm:text-xl font-semibold tabular-nums" id="stat-outdoor-temp">-- °C</div>
+        <div class="text-xs text-[var(--muted-foreground)] tabular-nums" id="stat-cop-label">Beräknat COP: --</div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-1">
+        <span class="text-xs text-[var(--muted-foreground)]">Värmeeffekt dusch</span>
+        <div class="text-lg sm:text-xl font-semibold tabular-nums" id="stat-thermal-kwh">-- kWh/min</div>
+        <div class="text-xs text-[var(--muted-foreground)] tabular-nums" id="stat-thermal-kw">-- kW · ΔT -- °C</div>
+      </div>
+    </section>
+
+    <!-- Offline / Fallback notice (hidden unless needed) -->
+    <div id="fallback-notice" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 text-xs text-[var(--muted-foreground)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <span id="fallback-notice-text">Kunde inte nå externt API direkt från denna förhandsvisning. Visar ett realistiskt vinterdygn för SE3 / Vänersborg — du kan justera spotpris och utetemperatur manuellt nedan.</span>
+      <button id="open-manual-btn" type="button" class="text-xs font-medium text-[var(--link)] hover:underline shrink-0 cursor-pointer self-start sm:self-auto">
+        Justera manuellt ↓
+      </button>
+    </div>
+
+    <!-- Primary Comparison: Heat Pump vs Direct Electric -->
+    <section aria-label="Jämförelse per duschminut" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- Heat Pump Card -->
+      <article class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-[var(--foreground)]">Luft-vattenvärmepump</h2>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5" id="hp-subtitle">
+                Modern luft/vatten inkl. frånluftsåtervinning
+              </p>
+            </div>
+            <span class="text-xs font-medium px-2.5 py-1 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] tabular-nums shrink-0" id="hp-cop-pill">
+              COP --
+            </span>
+          </div>
+
+          <div class="pt-1">
+            <div class="flex items-baseline gap-2">
+              <span class="text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums text-[var(--foreground)]" id="hp-cost-min">--</span>
+              <span class="text-base font-medium text-[var(--muted-foreground)]">kr / minut</span>
+            </div>
+            <p class="text-sm text-[var(--muted-foreground)] mt-1 tabular-nums">
+              <span id="hp-ore-min">-- öre/min</span>
+              <span class="mx-1.5 opacity-40">·</span>
+              <span>10 min dusch: <strong class="text-[var(--foreground)] font-medium" id="hp-cost-10min">-- kr</strong></span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Mini breakdown -->
+        <div class="space-y-2.5 pt-4 border-t border-[var(--border)]">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-[var(--muted-foreground)]">El till värmepump (<span id="hp-el-kwh" class="tabular-nums">--</span> kWh/min)</span>
+            <span class="font-medium tabular-nums" id="hp-el-cost">-- kr/min</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-[var(--muted-foreground)]">Vatten &amp; avlopp (<span id="hp-water-l" class="tabular-nums">--</span> L/min)</span>
+            <span class="font-medium tabular-nums" id="hp-water-cost">-- kr/min</span>
+          </div>
+          <div class="flex items-center justify-between text-xs pt-1.5 border-t border-[var(--border)]">
+            <span class="text-[var(--muted-foreground)]">Besparing mot elberedare</span>
+            <span class="font-semibold text-[var(--success)] tabular-nums" id="hp-savings">--</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Direct Electric Card -->
+      <article class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-[var(--foreground)]">Direktverkande elberedare</h2>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+                Traditionell elpatron / varmvattenberedare
+              </p>
+            </div>
+            <span class="text-xs font-medium px-2.5 py-1 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] tabular-nums shrink-0">
+              COP 1,00
+            </span>
+          </div>
+
+          <div class="pt-1">
+            <div class="flex items-baseline gap-2">
+              <span class="text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums text-[var(--foreground)]" id="el-cost-min">--</span>
+              <span class="text-base font-medium text-[var(--muted-foreground)]">kr / minut</span>
+            </div>
+            <p class="text-sm text-[var(--muted-foreground)] mt-1 tabular-nums">
+              <span id="el-ore-min">-- öre/min</span>
+              <span class="mx-1.5 opacity-40">·</span>
+              <span>10 min dusch: <strong class="text-[var(--foreground)] font-medium" id="el-cost-10min">-- kr</strong></span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Mini breakdown -->
+        <div class="space-y-2.5 pt-4 border-t border-[var(--border)]">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-[var(--muted-foreground)]">El till beredare (<span id="el-el-kwh" class="tabular-nums">--</span> kWh/min)</span>
+            <span class="font-medium tabular-nums" id="el-el-cost">-- kr/min</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-[var(--muted-foreground)]">Vatten &amp; avlopp (<span id="el-water-l" class="tabular-nums">--</span> L/min)</span>
+            <span class="font-medium tabular-nums" id="el-water-cost">-- kr/min</span>
+          </div>
+          <div class="flex items-center justify-between text-xs pt-1.5 border-t border-[var(--border)]">
+            <span class="text-[var(--muted-foreground)]">Andel vatten av totalkostnad</span>
+            <span class="font-medium tabular-nums" id="el-water-share">-- %</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Cost Breakdown Bar + Live Shower Timer -->
+    <section class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+      <!-- Breakdown -->
+      <div class="lg:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Vad består marginalkostnaden av?</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Uppdelning per minut i realtid (inkl. moms på eldelen)</p>
+          </div>
+          <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 text-xs">
+            <button id="breakdown-mode-hp" type="button" class="px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Värmepump</button>
+            <button id="breakdown-mode-el" type="button" class="px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Elberedare</button>
+          </div>
+        </div>
+
+        <!-- Stacked visual bar -->
+        <div id="breakdown-bar" class="h-3.5 w-full rounded-full overflow-hidden flex bg-[var(--secondary)]" role="img" aria-label="Stapeldiagram över kostnadskomponenter"></div>
+
+        <!-- Legend & exact numbers -->
+        <div id="breakdown-list" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs"></div>
+      </div>
+
+      <!-- Interactive Live Shower Timer -->
+      <div class="lg:col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 flex flex-col justify-between space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Live duschtimer</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Se kostnaden ticka i realtid</p>
+          </div>
+          <span class="font-mono text-lg font-semibold tabular-nums" id="timer-display">00:00</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 py-1">
+          <div class="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
+            <div class="text-xs text-[var(--muted-foreground)]">Värmepump</div>
+            <div class="text-lg font-semibold tabular-nums mt-0.5" id="timer-hp-cost">0,00 kr</div>
+          </div>
+          <div class="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
+            <div class="text-xs text-[var(--muted-foreground)]">Elberedare</div>
+            <div class="text-lg font-semibold tabular-nums mt-0.5" id="timer-el-cost">0,00 kr</div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs text-[var(--muted-foreground)] tabular-nums" id="timer-liters">0,0 liter förbrukat</span>
+          <div class="flex items-center gap-2">
+            <button id="timer-toggle-btn" type="button" class="text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition-opacity cursor-pointer">
+              Starta
+            </button>
+            <button id="timer-reset-btn" type="button" class="text-xs font-medium px-3 py-2 rounded-lg border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer">
+              Nollställ
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 24-Hour Chart Section -->
+    <section aria-label="Dygnsöversikt för duschkostnad" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--foreground)]">Duschkostnad under dygnet (SE3)</h2>
+          <p class="text-xs text-[var(--muted-foreground)]" id="chart-subtitle">
+            Marginalkostnad i kr/minut per timme · värmepumpens COP anpassas efter Vänersborgs timtemperatur
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-1)"></span>
+            <span class="text-[var(--muted-foreground)]">Värmepump</span>
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-2)"></span>
+            <span class="text-[var(--muted-foreground)]">Elberedare</span>
+          </span>
+          <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5" id="day-toggle-wrap">
+            <button id="day-today-btn" type="button" class="px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Idag</button>
+            <button id="day-tomorrow-btn" type="button" class="px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] disabled:opacity-40 cursor-pointer" disabled>Imorgon</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hover readout bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs bg-[var(--background)] border border-[var(--border)] rounded-lg px-3.5 py-2 tabular-nums">
+        <span id="chart-hover-info" class="text-[var(--muted-foreground)]">Håll muspekaren över eller tryck på en stapel för detaljer</span>
+        <span id="chart-best-time" class="font-medium text-[var(--foreground)]">Billigast idag: --</span>
+      </div>
+
+      <div id="chart-container" class="w-full overflow-x-auto"></div>
+    </section>
+
+    <!-- Settings & Assumptions -->
+    <section id="settings-section" aria-label="Inställningar och antaganden" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--foreground)]">Inställningar &amp; antaganden</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Anpassa duschflöde, temperaturer, värmepump och dina el-/VA-avgifter</p>
+        </div>
+        <button id="reset-defaults-btn" type="button" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] underline cursor-pointer">
+          Återställ standardvärden
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <!-- Column 1: Shower & Water -->
+        <div class="space-y-4">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Dusch &amp; Vatten</h3>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-seconds-per-liter" class="text-[var(--foreground)]">Tid för 1 liter (ditt test)</label>
+              <span class="font-mono tabular-nums text-[var(--muted-foreground)]" id="val-flow-rate">14 s → 4,29 L/min</span>
+            </div>
+            <input id="input-seconds-per-liter" type="range" min="4" max="25" step="0.5" value="14" class="w-full" />
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-shower-temp" class="text-[var(--foreground)]">Duschtemperatur</label>
+              <span class="font-mono tabular-nums text-[var(--muted-foreground)]" id="val-shower-temp">38 °C</span>
+            </div>
+            <input id="input-shower-temp" type="range" min="32" max="44" step="1" value="38" class="w-full" />
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-cold-temp" class="text-[var(--foreground)]">Kallvatten in (inkommande)</label>
+              <span class="font-mono tabular-nums text-[var(--muted-foreground)]" id="val-cold-temp">7 °C</span>
+            </div>
+            <input id="input-cold-temp" type="range" min="3" max="15" step="1" value="7" class="w-full" />
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-va-price" class="text-[var(--foreground)]">Rörlig VA-avgift (inkl. moms)</label>
+              <span class="font-mono tabular-nums text-[var(--muted-foreground)]">kr/m³</span>
+            </div>
+            <input id="input-va-price" type="number" min="0" max="120" step="0.5" value="30" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-sm tabular-nums text-[var(--foreground)]" />
+          </div>
+        </div>
+
+        <!-- Column 2: Heat Pump & Vänersborg Temp -->
+        <div class="space-y-4">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Värmepump &amp; Utetemperatur</h3>
+
+          <label class="flex items-start gap-2.5 text-xs cursor-pointer select-none">
+            <input id="input-franvarme" type="checkbox" checked class="mt-0.5 accent-[var(--primary)]" />
+            <span>
+              <strong class="font-medium text-[var(--foreground)] block">Inkludera frånluftsåtervinning (frånvärme)</strong>
+              <span class="text-[var(--muted-foreground)]">Återvinner energi ur ~21 °C frånluft och höjer effektivt COP, särskilt vid kallt väder.</span>
+            </span>
+          </label>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-outdoor-temp" class="text-[var(--foreground)]">Utetemperatur Vänersborg</label>
+              <button id="sync-temp-btn" type="button" class="text-xs text-[var(--link)] hover:underline hidden cursor-pointer">Återgå till live</button>
+            </div>
+            <div class="flex items-center gap-3">
+              <input id="input-outdoor-temp" type="range" min="-25" max="25" step="0.5" value="-4" class="w-full" />
+              <span class="font-mono text-xs tabular-nums w-14 text-right text-[var(--foreground)]" id="val-outdoor-temp">-4,0 °C</span>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-2.5 text-xs cursor-pointer select-none pt-1">
+            <input id="input-manual-cop-toggle" type="checkbox" class="accent-[var(--primary)]" />
+            <span class="text-[var(--foreground)]">Ange eget fast COP manuellt</span>
+          </label>
+
+          <div id="manual-cop-wrap" class="space-y-1.5 hidden">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-manual-cop" class="text-[var(--foreground)]">Eget COP för varmvatten</label>
+              <span class="font-mono tabular-nums text-[var(--muted-foreground)]" id="val-manual-cop">3,00</span>
+            </div>
+            <input id="input-manual-cop" type="range" min="1.2" max="5.0" step="0.1" value="3.0" class="w-full" />
+          </div>
+
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Modell: Modern inverterstyrd luft-vattenvärmepump (t.ex. R290) vid tappvarmvatten (~52 °C). Vid +7 °C ger den ~3,3 COP (~3,5 med frånvärme), vid −7 °C ~2,3 COP (~2,7 med frånvärme).
+          </p>
+        </div>
+
+        <!-- Column 3: Electricity Tariffs & Taxes -->
+        <div class="space-y-4">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Elavtal, Elnät &amp; Skatt (SE3)</h3>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-manual-spot" class="text-[var(--foreground)]">Spotpris SE3 (exkl. moms)</label>
+              <button id="sync-spot-btn" type="button" class="text-xs text-[var(--link)] hover:underline hidden cursor-pointer">Återgå till live</button>
+            </div>
+            <div class="relative">
+              <input id="input-manual-spot" type="number" step="0.01" value="0.85" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-3 py-1.5 pr-16 text-sm tabular-nums text-[var(--foreground)]" />
+              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--muted-foreground)]">kr/kWh</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="input-el-paslag" class="text-xs text-[var(--foreground)] block">Elhandels påslag</label>
+              <input id="input-el-paslag" type="number" min="0" max="2" step="0.01" value="0.05" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-sm tabular-nums text-[var(--foreground)]" />
+              <span class="text-xs text-[var(--muted-foreground)]">kr/kWh exkl. moms</span>
+            </div>
+
+            <div class="space-y-1">
+              <label for="input-el-nat" class="text-xs text-[var(--foreground)] block">Elnät överföring</label>
+              <input id="input-el-nat" type="number" min="0" max="2" step="0.01" value="0.24" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-sm tabular-nums text-[var(--foreground)]" />
+              <span class="text-xs text-[var(--muted-foreground)]">kr/kWh exkl. moms</span>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="input-el-skatt" class="text-[var(--foreground)]">Energiskatt 2026 (exkl. moms)</label>
+              <span class="text-[var(--muted-foreground)] tabular-nums">45,0 öre inkl. moms</span>
+            </div>
+            <input id="input-el-skatt" type="number" min="0" max="2" step="0.01" value="0.36" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-sm tabular-nums text-[var(--foreground)]" />
+          </div>
+
+          <p class="text-xs text-[var(--muted-foreground)]">
+            Moms (25 %) läggs på summan av spotpris, påslag, överföringsavgift och energiskatt. Fasta abonnemangsavgifter ingår ej eftersom de inte påverkas av en extra duschminut.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer & Attribution -->
+    <footer class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] pt-1 pb-4">
+      <div>
+        Elpriser tillhandahålls av <a href="https://www.elprisetjustnu.se" target="_blank" rel="noopener" class="text-[var(--link)] hover:underline">Elpriset just nu.se</a> (fallback: <a href="https://elmarknad.se" target="_blank" rel="noopener" class="text-[var(--link)] hover:underline">Elmarknad.se</a>).
+        Utetemperatur i Vänersborg via <a href="https://open-meteo.com" target="_blank" rel="noopener" class="text-[var(--link)] hover:underline">Open-Meteo</a>.
+      </div>
+      <div class="tabular-nums">
+        Specifik värmekapacitet vatten: 4,186 kJ/(kg·K)
+      </div>
+    </footer>
+    </div><!-- /#dashboard-view -->
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- Constants ---
+      const WATER_KWH_PER_L_K = 4.186 / 3600; // 0.00116278 kWh / (L * K)
+      const VAT_MULT = 1.25;
+      const VANERSBORG_LAT = 58.3807;
+      const VANERSBORG_LON = 12.3234;
+
+      // Formatters (Swedish)
+      const fmtKr2 = new Intl.NumberFormat('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const fmtKr3 = new Intl.NumberFormat('sv-SE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+      const fmtNum1 = new Intl.NumberFormat('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const fmtNum2 = new Intl.NumberFormat('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      // --- State ---
+      const state = {
+        // View mode
+        viewMode: 'dashboard', // 'dashboard' | 'simple'
+        simpleMetric: 'hp',    // 'hp' | 'el'
+
+        // User parameters
+        secondsPerLiter: 14,
+        showerTemp: 38,
+        coldTemp: 7,
+        vaPricePerM3: 30, // SEK incl. VAT
+        includeFranvarme: true,
+        outdoorTemp: -4,
+        outdoorTempIsManual: false,
+        liveOutdoorTemp: null,
+        manualCopEnabled: false,
+        manualCop: 3.0,
+        spotPriceExclVat: 0.85,
+        spotIsManual: false,
+        elPaslag: 0.05, // SEK/kWh excl. VAT
+        elNat: 0.24,    // SEK/kWh excl. VAT
+        elSkatt: 0.36,  // 2026 Swedish energy tax excl. VAT (45 öre incl. VAT)
+
+        // API data
+        todayPrices: [],
+        tomorrowPrices: [],
+        hourlyTempsByIsoHour: {}, // "YYYY-MM-DDTHH" -> tempC
+        priceSource: 'loading', // 'elprisetjustnu' | 'elmarknad' | 'fallback'
+        weatherSource: 'loading', // 'open-meteo' | 'fallback'
+        activeChartDay: 'today', // 'today' | 'tomorrow'
+        breakdownMode: 'hp', // 'hp' | 'el'
+
+        // Shower timer
+        timerRunning: false,
+        timerSeconds: 0,
+        timerIntervalId: null,
+      };
+
+      // --- DOM Refs ---
+      const $ = (id) => document.getElementById(id);
+
+      // --- Swedish Time Helpers ---
+      function getStockholmParts(date = new Date()) {
+        const parts = new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'Europe/Stockholm',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        }).formatToParts(date);
+        const map = {};
+        for (const p of parts) map[p.type] = p.value;
+        return map;
+      }
+
+      function getStockholmDateStrings() {
+        const now = new Date();
+        const today = getStockholmParts(now);
+        const tomorrowDate = new Date(now.getTime() + 24 * 3600 * 1000);
+        const tomorrow = getStockholmParts(tomorrowDate);
+        return {
+          today: { year: today.year, month: today.month, day: today.day, iso: `${today.year}-${today.month}-${today.day}` },
+          tomorrow: { year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, iso: `${tomorrow.year}-${tomorrow.month}-${tomorrow.day}` },
+        };
+      }
+
+      // --- Heat Pump COP Model ---
+      // Modern high-efficiency air-to-water heat pump (e.g., R290 inverter) producing DHW (~50-55°C).
+      // Piecewise-linear curve calibrated against EN 16147 / manufacturer DHW curves.
+      const BASE_COP_POINTS = [
+        [-22, 1.35],
+        [-15, 1.80],
+        [-7,  2.30],
+        [0,   2.80],
+        [7,   3.30],
+        [15,  3.80],
+        [25,  4.20],
+      ];
+
+      function interpolateBaseCop(tempC) {
+        if (tempC <= BASE_COP_POINTS[0][0]) return 1.15;
+        const last = BASE_COP_POINTS[BASE_COP_POINTS.length - 1];
+        if (tempC >= last[0]) return last[1];
+        for (let i = 0; i < BASE_COP_POINTS.length - 1; i++) {
+          const [t0, c0] = BASE_COP_POINTS[i];
+          const [t1, c1] = BASE_COP_POINTS[i + 1];
+          if (tempC >= t0 && tempC <= t1) {
+            const f = (tempC - t0) / (t1 - t0);
+            return c0 + f * (c1 - c0);
+          }
+        }
+        return 2.8;
+      }
+
+      function computeEffectiveCop(outdoorTempC) {
+        if (state.manualCopEnabled) return Math.max(1.0, state.manualCop);
+        const baseCop = interpolateBaseCop(outdoorTempC);
+        if (!state.includeFranvarme) return baseCop;
+
+        // Exhaust air heat recovery (frånluftsåtervinning, ~21°C indoor air).
+        // Contributes a meaningful share of source heat, especially when outdoor air is cold.
+        const indoorExhaustTemp = 21;
+        const exhaustCop = interpolateBaseCop(indoorExhaustTemp); // ~4.04
+        // Weight of exhaust air recovery: ~22% in cold weather, tapering down when outdoor >= indoor
+        if (outdoorTempC >= indoorExhaustTemp) return baseCop;
+        const coldFactor = Math.min(1, Math.max(0, (indoorExhaustTemp - outdoorTempC) / 28));
+        const exhaustShare = 0.12 + 0.14 * coldFactor; // 12% to 26%
+        // Harmonic-like blend of electricity input per unit heat: 1/COP_eff = (1-w)/COP_out + w/COP_exh
+        const invCop = (1 - exhaustShare) / baseCop + exhaustShare / exhaustCop;
+        return 1 / invCop;
+      }
+
+      // --- Core Economics Calculation ---
+      function calculateCosts(spotExclVat, outdoorTempC) {
+        const flowLPerMin = 60 / state.secondsPerLiter;
+        const deltaT = Math.max(0, state.showerTemp - state.coldTemp);
+        const thermalKwhPerMin = flowLPerMin * WATER_KWH_PER_L_K * deltaT;
+        const thermalKw = thermalKwhPerMin * 60;
+
+        const elPriceExclVat = spotExclVat + state.elPaslag + state.elNat + state.elSkatt;
+        const elPriceInclVat = elPriceExclVat * VAT_MULT;
+
+        const cop = computeEffectiveCop(outdoorTempC);
+
+        const waterCostPerMin = (flowLPerMin / 1000) * state.vaPricePerM3;
+
+        // Direct electric (COP = 1.0)
+        const elKwhPerMin = thermalKwhPerMin;
+        const elEnergyCostPerMin = elKwhPerMin * elPriceInclVat;
+        const elTotalPerMin = elEnergyCostPerMin + waterCostPerMin;
+
+        // Heat pump
+        const hpKwhPerMin = thermalKwhPerMin / cop;
+        const hpEnergyCostPerMin = hpKwhPerMin * elPriceInclVat;
+        const hpTotalPerMin = hpEnergyCostPerMin + waterCostPerMin;
+
+        // Component breakdown per minute (for stacked bar)
+        function breakdownFor(kwhPerMin) {
+          const spot = kwhPerMin * spotExclVat;
+          const skatt = kwhPerMin * state.elSkatt;
+          const natPaslag = kwhPerMin * (state.elNat + state.elPaslag);
+          const moms = kwhPerMin * elPriceExclVat * (VAT_MULT - 1);
+          const vatten = waterCostPerMin;
+          return { spot, skatt, natPaslag, moms, vatten, total: spot + skatt + natPaslag + moms + vatten };
+        }
+
+        return {
+          flowLPerMin,
+          deltaT,
+          thermalKwhPerMin,
+          thermalKw,
+          elPriceExclVat,
+          elPriceInclVat,
+          cop,
+          waterCostPerMin,
+          elKwhPerMin,
+          elEnergyCostPerMin,
+          elTotalPerMin,
+          hpKwhPerMin,
+          hpEnergyCostPerMin,
+          hpTotalPerMin,
+          hpBreakdown: breakdownFor(hpKwhPerMin),
+          elBreakdown: breakdownFor(elKwhPerMin),
+        };
+      }
+
+      // --- Fallback Price Curve (Realistic SE3 winter day in SEK/kWh excl. VAT) ---
+      function generateFallbackPrices(dateIso) {
+        const hourlyProfile = [
+          0.42, 0.38, 0.35, 0.34, 0.37, 0.52,
+          0.89, 1.32, 1.48, 1.24, 1.08, 0.98,
+          0.92, 0.88, 0.95, 1.18, 1.54, 1.62,
+          1.41, 1.15, 0.94, 0.78, 0.61, 0.49
+        ];
+        return hourlyProfile.map((val, h) => {
+          const hh = String(h).padStart(2, '0');
+          const nextH = h + 1;
+          const nextHh = String(nextH % 24).padStart(2, '0');
+          const start = `${dateIso}T${hh}:00:00+01:00`;
+          const end = nextH < 24
+            ? `${dateIso}T${nextHh}:00:00+01:00`
+            : new Date(new Date(start).getTime() + 3600 * 1000).toISOString();
+          return { SEK_per_kWh: val, time_start: start, time_end: end };
+        });
+      }
+
+      // --- API Fetching ---
+      async function fetchPricesForDate(dObj) {
+        const url1 = `https://www.elprisetjustnu.se/api/v1/prices/${dObj.year}/${dObj.month}-${dObj.day}_SE3.json`;
+        try {
+          const res = await fetch(url1, { cache: 'no-store' });
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data) && data.length > 0) {
+              return { prices: data, source: 'elprisetjustnu' };
+            }
+          }
+        } catch (_) { /* try fallback */ }
+
+        const url2 = `https://c--ec803a17-8f61-44ec-bb8e-1305a6226fdd-prod.lovable.cloud/functions/v1/elpris-api/v1/prices/${dObj.year}/${dObj.month}-${dObj.day}_SE3.json`;
+        try {
+          const res = await fetch(url2, { cache: 'no-store' });
+          if (res.ok) {
+            const json = await res.json();
+            const arr = Array.isArray(json) ? json : (Array.isArray(json.prices) ? json.prices : null);
+            if (arr && arr.length > 0) {
+              return { prices: arr, source: 'elmarknad' };
+            }
+          }
+        } catch (_) { /* fallback handled by caller */ }
+
+        return null;
+      }
+
+      async function fetchWeatherVanersborg() {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${VANERSBORG_LAT}&longitude=${VANERSBORG_LON}&current=temperature_2m&hourly=temperature_2m&timezone=Europe%2FStockholm&forecast_days=2`;
+        try {
+          const res = await fetch(url, { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const currentTemp = data?.current?.temperature_2m;
+          const times = data?.hourly?.time || [];
+          const temps = data?.hourly?.temperature_2m || [];
+          const map = {};
+          for (let i = 0; i < times.length; i++) {
+            // "2026-12-15T01:00" -> key "2026-12-15T01"
+            map[times[i].slice(0, 13)] = temps[i];
+          }
+          if (typeof currentTemp === 'number') {
+            state.liveOutdoorTemp = currentTemp;
+            state.hourlyTempsByIsoHour = map;
+            state.weatherSource = 'open-meteo';
+            if (!state.outdoorTempIsManual) {
+              state.outdoorTemp = currentTemp;
+              $('input-outdoor-temp').value = Math.max(-25, Math.min(25, currentTemp));
+            }
+            return true;
+          }
+        } catch (_) {
+          // Fallback
+        }
+        state.weatherSource = 'fallback';
+        return false;
+      }
+
+      function findCurrentPriceSlot(prices) {
+        if (!prices || prices.length === 0) return null;
+        const nowMs = Date.now();
+        for (const item of prices) {
+          const startMs = Date.parse(item.time_start);
+          const endMs = Date.parse(item.time_end);
+          if (nowMs >= startMs && nowMs < endMs) return item;
+        }
+        // Fallback: match current Stockholm hour
+        const p = getStockholmParts();
+        const prefix = `${p.year}-${p.month}-${p.day}T${p.hour}`;
+        const match = prices.find((x) => x.time_start && x.time_start.startsWith(prefix));
+        return match || prices[0];
+      }
+
+      async function loadAllLiveData() {
+        $('refresh-btn').disabled = true;
+        $('refresh-btn').textContent = 'Uppdaterar…';
+        const { today, tomorrow } = getStockholmDateStrings();
+
+        const [todayRes, tomorrowRes] = await Promise.all([
+          fetchPricesForDate(today),
+          fetchPricesForDate(tomorrow),
+          fetchWeatherVanersborg(),
+        ]);
+
+        if (todayRes) {
+          state.todayPrices = todayRes.prices;
+          state.priceSource = todayRes.source;
+        } else {
+          state.todayPrices = generateFallbackPrices(today.iso);
+          state.priceSource = 'fallback';
+        }
+
+        if (tomorrowRes) {
+          state.tomorrowPrices = tomorrowRes.prices;
+          $('day-tomorrow-btn').disabled = false;
+        } else {
+          state.tomorrowPrices = [];
+          $('day-tomorrow-btn').disabled = true;
+          if (state.activeChartDay === 'tomorrow') state.activeChartDay = 'today';
+        }
+
+        syncCurrentSlotPrice();
+        renderAll();
+
+        $('refresh-btn').disabled = false;
+        $('refresh-btn').textContent = 'Uppdatera data';
+      }
+
+      function syncCurrentSlotPrice() {
+        const slot = findCurrentPriceSlot(state.todayPrices);
+        if (slot && !state.spotIsManual) {
+          state.spotPriceExclVat = slot.SEK_per_kWh;
+          $('input-manual-spot').value = slot.SEK_per_kWh.toFixed(3);
+        }
+        if (slot) {
+          const s = slot.time_start.slice(11, 16);
+          const e = slot.time_end.slice(11, 16);
+          $('current-slot-label').textContent = `Intervall ${s}–${e}`;
+        }
+      }
+
+      // --- Aggregate 15-min slots into 24 hourly buckets for clean chart ---
+      function buildHourlyChartData(rawPrices) {
+        const byHour = new Map();
+        for (const p of rawPrices) {
+          const isoHour = p.time_start.slice(0, 13); // "YYYY-MM-DDTHH"
+          const hourNum = parseInt(p.time_start.slice(11, 13), 10);
+          if (!byHour.has(isoHour)) {
+            byHour.set(isoHour, { isoHour, hourNum, sum: 0, count: 0, slots: [] });
+          }
+          const b = byHour.get(isoHour);
+          b.sum += p.SEK_per_kWh;
+          b.count += 1;
+          b.slots.push(p);
+        }
+
+        const nowParts = getStockholmParts();
+        const currentIsoHour = `${nowParts.year}-${nowParts.month}-${nowParts.day}T${nowParts.hour}`;
+
+        return Array.from(byHour.values())
+          .sort((a, b) => a.isoHour.localeCompare(b.isoHour))
+          .map((b) => {
+            const avgSpot = b.sum / b.count;
+            const hourTemp = (!state.outdoorTempIsManual && typeof state.hourlyTempsByIsoHour[b.isoHour] === 'number')
+              ? state.hourlyTempsByIsoHour[b.isoHour]
+              : state.outdoorTemp;
+            const res = calculateCosts(avgSpot, hourTemp);
+            return {
+              isoHour: b.isoHour,
+              hourLabel: `${String(b.hourNum).padStart(2, '0')}`,
+              rangeLabel: `${String(b.hourNum).padStart(2, '0')}:00–${String((b.hourNum + 1) % 24).padStart(2, '0')}:00`,
+              isCurrent: b.isoHour === currentIsoHour,
+              avgSpot,
+              hourTemp,
+              cop: res.cop,
+              hpCost: res.hpTotalPerMin,
+              elCost: res.elTotalPerMin,
+              slotCount: b.count,
+            };
+          });
+      }
+
+      // --- Rendering ---
+      function renderAll() {
+        const calc = calculateCosts(state.spotPriceExclVat, state.outdoorTemp);
+
+        // Header flow summary
+        $('header-flow-summary').textContent = `1 L på ${fmtNum1.format(state.secondsPerLiter)} s · ${fmtNum2.format(calc.flowLPerMin)} L/min`;
+
+        // Top stats
+        $('stat-spot-price').textContent = `${fmtKr2.format(state.spotPriceExclVat)} kr/kWh`;
+        $('stat-spot-ore').textContent = `${fmtNum1.format(state.spotPriceExclVat * 100)} öre/kWh exkl. moms`;
+        $('stat-total-el-price').textContent = `${fmtKr2.format(calc.elPriceInclVat)} kr/kWh`;
+        $('stat-outdoor-temp').textContent = `${fmtNum1.format(state.outdoorTemp)} °C`;
+        $('stat-cop-label').textContent = `Beräknat COP: ${fmtNum2.format(calc.cop)}${state.manualCopEnabled ? ' (manuellt)' : ''}`;
+        $('stat-thermal-kwh').textContent = `${fmtKr3.format(calc.thermalKwhPerMin)} kWh/min`;
+        $('stat-thermal-kw').textContent = `${fmtNum1.format(calc.thermalKw)} kW · ΔT ${calc.deltaT} °C`;
+
+        // Badges
+        const priceBadge = $('price-source-badge');
+        if (state.spotIsManual) {
+          priceBadge.textContent = 'Manuellt';
+          priceBadge.className = 'text-xs font-medium text-[var(--warning)]';
+        } else if (state.priceSource === 'elprisetjustnu' || state.priceSource === 'elmarknad') {
+          priceBadge.textContent = 'Live';
+          priceBadge.className = 'text-xs font-medium text-[var(--success)]';
+        } else if (state.priceSource === 'fallback') {
+          priceBadge.textContent = 'Exempeldata';
+          priceBadge.className = 'text-xs font-medium text-[var(--warning)]';
+        }
+
+        const weatherBadge = $('weather-source-badge');
+        if (state.outdoorTempIsManual) {
+          weatherBadge.textContent = 'Manuell';
+          weatherBadge.className = 'text-xs font-medium text-[var(--warning)]';
+        } else if (state.weatherSource === 'open-meteo') {
+          weatherBadge.textContent = 'Live';
+          weatherBadge.className = 'text-xs font-medium text-[var(--success)]';
+        } else if (state.weatherSource === 'fallback') {
+          weatherBadge.textContent = 'Standard';
+          weatherBadge.className = 'text-xs font-medium text-[var(--warning)]';
+        }
+
+        // Fallback banner
+        const showFallback = state.priceSource === 'fallback' || state.weatherSource === 'fallback';
+        $('fallback-notice').classList.toggle('hidden', !showFallback);
+
+        // Hero Card 1: Heat Pump
+        $('hp-subtitle').textContent = state.includeFranvarme
+          ? 'Modern luft/vatten inkl. frånluftsåtervinning'
+          : 'Modern luft/vatten (utan frånluftsåtervinning)';
+        $('hp-cop-pill').textContent = `COP ${fmtNum2.format(calc.cop)}`;
+        $('hp-cost-min').textContent = fmtKr2.format(calc.hpTotalPerMin);
+        $('hp-ore-min').textContent = `${fmtNum1.format(calc.hpTotalPerMin * 100)} öre/min`;
+        $('hp-cost-10min').textContent = `${fmtKr2.format(calc.hpTotalPerMin * 10)} kr`;
+        $('hp-el-kwh').textContent = fmtKr3.format(calc.hpKwhPerMin);
+        $('hp-el-cost').textContent = `${fmtKr2.format(calc.hpEnergyCostPerMin)} kr/min`;
+        $('hp-water-l').textContent = fmtNum2.format(calc.flowLPerMin);
+        $('hp-water-cost').textContent = `${fmtKr2.format(calc.waterCostPerMin)} kr/min`;
+
+        const savedPerMin = calc.elTotalPerMin - calc.hpTotalPerMin;
+        const savedPct = calc.elTotalPerMin > 0 ? (savedPerMin / calc.elTotalPerMin) * 100 : 0;
+        $('hp-savings').textContent = `−${fmtKr2.format(savedPerMin)} kr/min (${Math.round(savedPct)} %)`;
+
+        // Hero Card 2: Direct Electric
+        $('el-cost-min').textContent = fmtKr2.format(calc.elTotalPerMin);
+        $('el-ore-min').textContent = `${fmtNum1.format(calc.elTotalPerMin * 100)} öre/min`;
+        $('el-cost-10min').textContent = `${fmtKr2.format(calc.elTotalPerMin * 10)} kr`;
+        $('el-el-kwh').textContent = fmtKr3.format(calc.elKwhPerMin);
+        $('el-el-cost').textContent = `${fmtKr2.format(calc.elEnergyCostPerMin)} kr/min`;
+        $('el-water-l').textContent = fmtNum2.format(calc.flowLPerMin);
+        $('el-water-cost').textContent = `${fmtKr2.format(calc.waterCostPerMin)} kr/min`;
+        const elWaterShare = calc.elTotalPerMin > 0 ? (calc.waterCostPerMin / calc.elTotalPerMin) * 100 : 0;
+        $('el-water-share').textContent = `${Math.round(elWaterShare)} %`;
+
+        // Settings readouts
+        $('val-flow-rate').textContent = `${fmtNum1.format(state.secondsPerLiter)} s → ${fmtNum2.format(calc.flowLPerMin)} L/min`;
+        $('val-shower-temp').textContent = `${state.showerTemp} °C`;
+        $('val-cold-temp').textContent = `${state.coldTemp} °C`;
+        $('val-outdoor-temp').textContent = `${fmtNum1.format(state.outdoorTemp)} °C`;
+        $('val-manual-cop').textContent = fmtNum2.format(state.manualCop);
+        $('sync-temp-btn').classList.toggle('hidden', !state.outdoorTempIsManual || state.liveOutdoorTemp === null);
+        $('sync-spot-btn').classList.toggle('hidden', !state.spotIsManual || state.priceSource === 'fallback');
+
+        // Simple view readouts
+        const isHp = state.simpleMetric === 'hp';
+        const mainCost = isHp ? calc.hpTotalPerMin : calc.elTotalPerMin;
+        $('simple-label').textContent = isHp
+          ? (state.includeFranvarme ? 'Luft-vattenvärmepump (+ frånvärme) · SE3 just nu' : 'Luft-vattenvärmepump · SE3 just nu')
+          : 'Direktverkande elberedare · SE3 just nu';
+        $('simple-main-cost').textContent = fmtKr2.format(mainCost);
+        $('simple-sub-line').textContent = `${fmtNum1.format(mainCost * 100)} öre/min · 10 min dusch: ${fmtKr2.format(mainCost * 10)} kr`;
+        $('simple-alt-cost').textContent = isHp
+          ? `Elberedare: ${fmtKr2.format(calc.elTotalPerMin)} kr/min (${fmtKr2.format(calc.elTotalPerMin * 10)} kr / 10 min)`
+          : `Värmepump: ${fmtKr2.format(calc.hpTotalPerMin)} kr/min (${fmtKr2.format(calc.hpTotalPerMin * 10)} kr / 10 min)`;
+        $('simple-meta-line').textContent = `Vänersborg ${fmtNum1.format(state.outdoorTemp)} °C · COP ${fmtNum2.format(calc.cop)} · Spot ${fmtKr2.format(state.spotPriceExclVat)} kr/kWh`;
+
+        renderBreakdown(calc);
+        renderTimerDisplay(calc);
+        renderChart();
+      }
+
+      function applyViewMode() {
+        const isSimple = state.viewMode === 'simple';
+        $('simple-view').classList.toggle('hidden', !isSimple);
+        $('dashboard-view').classList.toggle('hidden', isSimple);
+
+        $('mode-simple-btn').setAttribute('aria-selected', String(isSimple));
+        $('mode-dashboard-btn').setAttribute('aria-selected', String(!isSimple));
+
+        const activeCls = 'px-3.5 py-1.5 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] transition-colors cursor-pointer';
+        const inactiveCls = 'px-3.5 py-1.5 rounded-lg font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer';
+        $('mode-simple-btn').className = isSimple ? activeCls : inactiveCls;
+        $('mode-dashboard-btn').className = isSimple ? inactiveCls : activeCls;
+
+        try { localStorage.setItem('dusch_view_mode', state.viewMode); } catch (_) {}
+      }
+
+      function applySimpleMetricButtons() {
+        const isHp = state.simpleMetric === 'hp';
+        const activeCls = 'px-3 py-1.5 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+        const inactiveCls = 'px-3 py-1.5 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer';
+        $('simple-metric-hp').className = isHp ? activeCls : inactiveCls;
+        $('simple-metric-el').className = isHp ? inactiveCls : activeCls;
+        try { localStorage.setItem('dusch_simple_metric', state.simpleMetric); } catch (_) {}
+      }
+
+      function renderBreakdown(calc) {
+        const b = state.breakdownMode === 'hp' ? calc.hpBreakdown : calc.elBreakdown;
+        const segments = [
+          { label: 'Spotpris (exkl. moms)', value: b.spot, color: 'var(--chart-1)' },
+          { label: 'Energiskatt (2026)', value: b.skatt, color: 'var(--chart-2)' },
+          { label: 'Elnät & påslag', value: b.natPaslag, color: 'var(--chart-3)' },
+          { label: 'Moms på el (25 %)', value: b.moms, color: 'var(--chart-4)' },
+          { label: 'Vatten & avlopp', value: b.vatten, color: 'var(--chart-5)' },
+        ];
+
+        const positiveSum = segments.reduce((acc, s) => acc + Math.max(0, s.value), 0) || 1;
+        const barEl = $('breakdown-bar');
+        barEl.innerHTML = segments
+          .map((s) => {
+            const pct = (Math.max(0, s.value) / positiveSum) * 100;
+            return `<div style="width:${pct.toFixed(2)}%;background:${s.color}" title="${s.label}: ${fmtKr3.format(s.value)} kr/min"></div>`;
+          })
+          .join('');
+
+        const listEl = $('breakdown-list');
+        listEl.innerHTML = segments
+          .map((s) => {
+            const share = b.total > 0 ? Math.round((s.value / b.total) * 100) : 0;
+            return `
+              <div class="flex items-center justify-between gap-2">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${s.color}"></span>
+                  <span class="text-[var(--muted-foreground)] truncate">${s.label}</span>
+                </span>
+                <span class="font-medium tabular-nums shrink-0">${fmtNum1.format(s.value * 100)} öre <span class="text-[var(--muted-foreground)] font-normal">(${share} %)</span></span>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function renderTimerDisplay(calc) {
+        const mins = Math.floor(state.timerSeconds / 60);
+        const secs = state.timerSeconds % 60;
+        $('timer-display').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        const elapsedMin = state.timerSeconds / 60;
+        $('timer-hp-cost').textContent = `${fmtKr2.format(calc.hpTotalPerMin * elapsedMin)} kr`;
+        $('timer-el-cost').textContent = `${fmtKr2.format(calc.elTotalPerMin * elapsedMin)} kr`;
+        $('timer-liters').textContent = `${fmtNum1.format(calc.flowLPerMin * elapsedMin)} liter förbrukat`;
+      }
+
+      function renderChart() {
+        const raw = state.activeChartDay === 'tomorrow' && state.tomorrowPrices.length > 0
+          ? state.tomorrowPrices
+          : state.todayPrices;
+        const data = buildHourlyChartData(raw);
+        if (data.length === 0) return;
+
+        // Find cheapest hour for heat pump
+        let cheapest = data[0];
+        let priciest = data[0];
+        for (const d of data) {
+          if (d.hpCost < cheapest.hpCost) cheapest = d;
+          if (d.hpCost > priciest.hpCost) priciest = d;
+        }
+        const dayWord = state.activeChartDay === 'tomorrow' ? 'imorgon' : 'idag';
+        $('chart-best-time').textContent = `Billigast ${dayWord}: kl ${cheapest.rangeLabel} (${fmtKr2.format(cheapest.hpCost)} kr/min VP)`;
+
+        const maxVal = Math.max(0.2, ...data.map((d) => Math.max(d.elCost, d.hpCost))) * 1.12;
+        const W = 760;
+        const H = 220;
+        const padL = 48;
+        const padR = 12;
+        const padT = 14;
+        const padB = 30;
+        const innerW = W - padL - padR;
+        const innerH = H - padT - padB;
+        const slotW = innerW / data.length;
+        const barW = Math.max(4, Math.min(11, slotW * 0.36));
+
+        // Y-axis ticks (4 ticks)
+        const ticks = 4;
+        let gridSvg = '';
+        for (let i = 0; i <= ticks; i++) {
+          const val = (maxVal / ticks) * i;
+          const y = padT + innerH - (val / maxVal) * innerH;
+          gridSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="${i === 0 ? '' : '3 3'}" />`;
+          gridSvg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--muted-foreground)" font-size="12" class="tabular-nums">${fmtKr2.format(val)}</text>`;
+        }
+
+        let barsSvg = '';
+        data.forEach((d, idx) => {
+          const cx = padL + idx * slotW + slotW / 2;
+          const hpH = Math.max(2, (Math.max(0, d.hpCost) / maxVal) * innerH);
+          const elH = Math.max(2, (Math.max(0, d.elCost) / maxVal) * innerH);
+          const hpY = padT + innerH - hpH;
+          const elY = padT + innerH - elH;
+
+          const highlightBg = d.isCurrent
+            ? `<rect x="${(padL + idx * slotW + 1).toFixed(1)}" y="${padT}" width="${(slotW - 2).toFixed(1)}" height="${innerH}" rx="4" fill="var(--secondary)" opacity="0.7" />`
+            : '';
+
+          const showHourLabel = idx % 2 === 0;
+          const hourText = showHourLabel
+            ? `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="${d.isCurrent ? 'var(--foreground)' : 'var(--muted-foreground)'}" font-weight="${d.isCurrent ? '600' : '400'}" font-size="12" class="tabular-nums">${d.hourLabel}</text>`
+            : '';
+
+          barsSvg += `
+            <g class="chart-hour-group cursor-pointer" data-idx="${idx}">
+              ${highlightBg}
+              <rect class="chart-bar" x="${(cx - barW - 1).toFixed(1)}" y="${hpY.toFixed(1)}" width="${barW.toFixed(1)}" height="${hpH.toFixed(1)}" rx="2" fill="var(--chart-1)" opacity="${d.isCurrent ? '1' : '0.88'}" />
+              <rect class="chart-bar" x="${(cx + 1).toFixed(1)}" y="${elY.toFixed(1)}" width="${barW.toFixed(1)}" height="${elH.toFixed(1)}" rx="2" fill="var(--chart-2)" opacity="${d.isCurrent ? '1' : '0.78'}" />
+              <rect x="${(padL + idx * slotW).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${innerH + padB}" fill="transparent" />
+              ${hourText}
+            </g>
+          `;
+        });
+
+        $('chart-container').innerHTML = `
+          <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[540px] h-auto block select-none" role="img" aria-label="Dygnsgraf över duschkostnad per minut i SEK">
+            ${gridSvg}
+            ${barsSvg}
+          </svg>
+        `;
+
+        // Attach hover/click listeners
+        const groups = $('chart-container').querySelectorAll('.chart-hour-group');
+        groups.forEach((g) => {
+          const idx = parseInt(g.getAttribute('data-idx'), 10);
+          const d = data[idx];
+          const showInfo = () => {
+            $('chart-hover-info').innerHTML = `
+              <strong class="text-[var(--foreground)]">${d.rangeLabel}</strong>
+              · VP: <strong class="text-[var(--foreground)]">${fmtKr2.format(d.hpCost)} kr/min</strong> (COP ${fmtNum2.format(d.cop)}, ${fmtNum1.format(d.hourTemp)} °C)
+              · Elberedare: <strong class="text-[var(--foreground)]">${fmtKr2.format(d.elCost)} kr/min</strong>
+              · Spot: ${fmtKr2.format(d.avgSpot)} kr/kWh
+            `;
+          };
+          g.addEventListener('mouseenter', showInfo);
+          g.addEventListener('click', showInfo);
+        });
+      }
+
+      // --- Clock Loop ---
+      let lastCheckedMinute = -1;
+      function tickClock() {
+        const p = getStockholmParts();
+        $('live-clock').textContent = `${p.hour}:${p.minute}:${p.second}`;
+        const minNum = parseInt(p.minute, 10);
+        // Re-sync current 15-min/hour slot when minute changes to 0, 15, 30, 45
+        if (minNum !== lastCheckedMinute) {
+          lastCheckedMinute = minNum;
+          if (minNum % 15 === 0 && state.todayPrices.length > 0) {
+            syncCurrentSlotPrice();
+            renderAll();
+          }
+        }
+      }
+
+      // --- Event Wiring ---
+      function wireEvents() {
+        // View mode switcher
+        $('mode-dashboard-btn').addEventListener('click', () => {
+          state.viewMode = 'dashboard';
+          applyViewMode();
+        });
+        $('mode-simple-btn').addEventListener('click', () => {
+          state.viewMode = 'simple';
+          applyViewMode();
+        });
+        $('simple-metric-hp').addEventListener('click', () => {
+          state.simpleMetric = 'hp';
+          applySimpleMetricButtons();
+          renderAll();
+        });
+        $('simple-metric-el').addEventListener('click', () => {
+          state.simpleMetric = 'el';
+          applySimpleMetricButtons();
+          renderAll();
+        });
+
+        $('refresh-btn').addEventListener('click', () => {
+          state.spotIsManual = false;
+          state.outdoorTempIsManual = false;
+          loadAllLiveData();
+        });
+
+        $('open-manual-btn').addEventListener('click', () => {
+          $('settings-section').scrollIntoView({ behavior: 'smooth' });
+        });
+
+        // Breakdown mode toggle
+        $('breakdown-mode-hp').addEventListener('click', () => {
+          state.breakdownMode = 'hp';
+          $('breakdown-mode-hp').className = 'px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+          $('breakdown-mode-el').className = 'px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer';
+          renderAll();
+        });
+        $('breakdown-mode-el').addEventListener('click', () => {
+          state.breakdownMode = 'el';
+          $('breakdown-mode-el').className = 'px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+          $('breakdown-mode-hp').className = 'px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer';
+          renderAll();
+        });
+
+        // Day toggle
+        $('day-today-btn').addEventListener('click', () => {
+          state.activeChartDay = 'today';
+          $('day-today-btn').className = 'px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+          $('day-tomorrow-btn').className = 'px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] disabled:opacity-40 cursor-pointer';
+          renderChart();
+        });
+        $('day-tomorrow-btn').addEventListener('click', () => {
+          if (state.tomorrowPrices.length === 0) return;
+          state.activeChartDay = 'tomorrow';
+          $('day-tomorrow-btn').className = 'px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer';
+          $('day-today-btn').className = 'px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] cursor-pointer';
+          renderChart();
+        });
+
+        // Timer
+        $('timer-toggle-btn').addEventListener('click', () => {
+          if (state.timerRunning) {
+            state.timerRunning = false;
+            clearInterval(state.timerIntervalId);
+            $('timer-toggle-btn').textContent = 'Fortsätt';
+          } else {
+            state.timerRunning = true;
+            $('timer-toggle-btn').textContent = 'Pausa';
+            state.timerIntervalId = setInterval(() => {
+              state.timerSeconds += 1;
+              renderTimerDisplay(calculateCosts(state.spotPriceExclVat, state.outdoorTemp));
+            }, 1000);
+          }
+        });
+        $('timer-reset-btn').addEventListener('click', () => {
+          state.timerRunning = false;
+          clearInterval(state.timerIntervalId);
+          state.timerSeconds = 0;
+          $('timer-toggle-btn').textContent = 'Starta';
+          renderTimerDisplay(calculateCosts(state.spotPriceExclVat, state.outdoorTemp));
+        });
+
+        // Settings inputs
+        $('input-seconds-per-liter').addEventListener('input', (e) => {
+          state.secondsPerLiter = parseFloat(e.target.value) || 14;
+          renderAll();
+        });
+        $('input-shower-temp').addEventListener('input', (e) => {
+          state.showerTemp = parseFloat(e.target.value) || 38;
+          renderAll();
+        });
+        $('input-cold-temp').addEventListener('input', (e) => {
+          state.coldTemp = parseFloat(e.target.value) || 7;
+          renderAll();
+        });
+        $('input-va-price').addEventListener('input', (e) => {
+          state.vaPricePerM3 = Math.max(0, parseFloat(e.target.value) || 0);
+          renderAll();
+        });
+        $('input-franvarme').addEventListener('change', (e) => {
+          state.includeFranvarme = e.target.checked;
+          renderAll();
+        });
+        $('input-outdoor-temp').addEventListener('input', (e) => {
+          state.outdoorTemp = parseFloat(e.target.value);
+          state.outdoorTempIsManual = true;
+          renderAll();
+        });
+        $('sync-temp-btn').addEventListener('click', () => {
+          if (state.liveOutdoorTemp !== null) {
+            state.outdoorTempIsManual = false;
+            state.outdoorTemp = state.liveOutdoorTemp;
+            $('input-outdoor-temp').value = Math.max(-25, Math.min(25, state.liveOutdoorTemp));
+            renderAll();
+          }
+        });
+        $('input-manual-cop-toggle').addEventListener('change', (e) => {
+          state.manualCopEnabled = e.target.checked;
+          $('manual-cop-wrap').classList.toggle('hidden', !e.target.checked);
+          renderAll();
+        });
+        $('input-manual-cop').addEventListener('input', (e) => {
+          state.manualCop = parseFloat(e.target.value) || 3.0;
+          renderAll();
+        });
+        $('input-manual-spot').addEventListener('input', (e) => {
+          const v = parseFloat(e.target.value);
+          if (!Number.isNaN(v)) {
+            state.spotPriceExclVat = v;
+            state.spotIsManual = true;
+            renderAll();
+          }
+        });
+        $('sync-spot-btn').addEventListener('click', () => {
+          state.spotIsManual = false;
+          syncCurrentSlotPrice();
+          renderAll();
+        });
+        $('input-el-paslag').addEventListener('input', (e) => {
+          state.elPaslag = Math.max(0, parseFloat(e.target.value) || 0);
+          renderAll();
+        });
+        $('input-el-nat').addEventListener('input', (e) => {
+          state.elNat = Math.max(0, parseFloat(e.target.value) || 0);
+          renderAll();
+        });
+        $('input-el-skatt').addEventListener('input', (e) => {
+          state.elSkatt = Math.max(0, parseFloat(e.target.value) || 0);
+          renderAll();
+        });
+
+        $('reset-defaults-btn').addEventListener('click', () => {
+          state.secondsPerLiter = 14;
+          state.showerTemp = 38;
+          state.coldTemp = 7;
+          state.vaPricePerM3 = 30;
+          state.includeFranvarme = true;
+          state.manualCopEnabled = false;
+          state.manualCop = 3.0;
+          state.elPaslag = 0.05;
+          state.elNat = 0.24;
+          state.elSkatt = 0.36;
+          state.outdoorTempIsManual = false;
+          state.spotIsManual = false;
+
+          $('input-seconds-per-liter').value = 14;
+          $('input-shower-temp').value = 38;
+          $('input-cold-temp').value = 7;
+          $('input-va-price').value = 30;
+          $('input-franvarme').checked = true;
+          $('input-manual-cop-toggle').checked = false;
+          $('manual-cop-wrap').classList.add('hidden');
+          $('input-manual-cop').value = 3.0;
+          $('input-el-paslag').value = 0.05;
+          $('input-el-nat').value = 0.24;
+          $('input-el-skatt').value = 0.36;
+          if (state.liveOutdoorTemp !== null) {
+            state.outdoorTemp = state.liveOutdoorTemp;
+            $('input-outdoor-temp').value = Math.max(-25, Math.min(25, state.liveOutdoorTemp));
+          }
+          syncCurrentSlotPrice();
+          renderAll();
+        });
+      }
+
+      // --- Init ---
+      try {
+        const savedMode = localStorage.getItem('dusch_view_mode');
+        if (savedMode === 'simple' || savedMode === 'dashboard') state.viewMode = savedMode;
+        const savedMetric = localStorage.getItem('dusch_simple_metric');
+        if (savedMetric === 'hp' || savedMetric === 'el') state.simpleMetric = savedMetric;
+      } catch (_) {}
+      applyViewMode();
+      applySimpleMetricButtons();
+      wireEvents();
+      tickClock();
+      setInterval(tickClock, 1000);
+      loadAllLiveData();
+      // Refresh live prices/weather every 15 minutes
+      setInterval(loadAllLiveData, 15 * 60 * 1000);
+    })();
+  </script>
+</body>
+</html>
