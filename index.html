@@ -301,7 +301,7 @@
         <div class="flex items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-semibold text-[var(--foreground)]">Live duschtimer</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">Se kostnaden ticka i realtid</p>
+            <p class="text-xs text-[var(--muted-foreground)] tabular-nums" id="timer-subtitle">Se kostnaden ticka i realtid</p>
           </div>
           <span class="font-mono text-lg font-semibold tabular-nums" id="timer-display">00:00</span>
         </div>
@@ -570,9 +570,11 @@
         activeChartDay: 'today', // 'today' | 'tomorrow'
         breakdownMode: 'hp', // 'hp' | 'el'
 
-        // Shower timer
+        // Shower timer (wall-clock based so mobile sleep/backgrounding never pauses it)
         timerRunning: false,
-        timerSeconds: 0,
+        timerStartedAt: null,
+        timerFirstStartedAt: null,
+        timerAccumulatedMs: 0,
         timerIntervalId: null,
       };
 
@@ -1051,11 +1053,68 @@
           .join('');
       }
 
+      function getTimerElapsedMs() {
+        const runningMs = state.timerRunning && state.timerStartedAt !== null
+          ? Math.max(0, Date.now() - state.timerStartedAt)
+          : 0;
+        return state.timerAccumulatedMs + runningMs;
+      }
+
+      function saveTimerState() {
+        try {
+          localStorage.setItem('dusch_timer_state', JSON.stringify({
+            timerRunning: state.timerRunning,
+            timerStartedAt: state.timerStartedAt,
+            timerFirstStartedAt: state.timerFirstStartedAt,
+            timerAccumulatedMs: state.timerAccumulatedMs,
+          }));
+        } catch (_) {}
+      }
+
+      function restoreTimerState() {
+        try {
+          const raw = localStorage.getItem('dusch_timer_state');
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (typeof saved.timerAccumulatedMs === 'number' && saved.timerAccumulatedMs >= 0) {
+            state.timerAccumulatedMs = saved.timerAccumulatedMs;
+          }
+          if (typeof saved.timerFirstStartedAt === 'number') {
+            state.timerFirstStartedAt = saved.timerFirstStartedAt;
+          }
+          if (saved.timerRunning && typeof saved.timerStartedAt === 'number') {
+            state.timerRunning = true;
+            state.timerStartedAt = saved.timerStartedAt;
+            $('timer-toggle-btn').textContent = 'Pausa';
+            startTimerLoop();
+          } else if (state.timerAccumulatedMs > 0) {
+            $('timer-toggle-btn').textContent = 'Fortsätt';
+          }
+        } catch (_) {}
+      }
+
+      function startTimerLoop() {
+        if (state.timerIntervalId) clearInterval(state.timerIntervalId);
+        state.timerIntervalId = setInterval(() => {
+          renderTimerDisplay(calculateCosts(state.spotPriceExclVat, state.outdoorTemp));
+        }, 250);
+      }
+
       function renderTimerDisplay(calc) {
-        const mins = Math.floor(state.timerSeconds / 60);
-        const secs = state.timerSeconds % 60;
+        const elapsedMs = getTimerElapsedMs();
+        const totalSecs = Math.floor(elapsedMs / 1000);
+        const mins = Math.floor(totalSecs / 60);
+        const secs = totalSecs % 60;
         $('timer-display').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-        const elapsedMin = state.timerSeconds / 60;
+
+        if (state.timerFirstStartedAt !== null) {
+          const p = getStockholmParts(new Date(state.timerFirstStartedAt));
+          $('timer-subtitle').textContent = `Startad kl ${p.hour}:${p.minute}:${p.second}`;
+        } else {
+          $('timer-subtitle').textContent = 'Se kostnaden ticka i realtid';
+        }
+
+        const elapsedMin = elapsedMs / 60000;
         $('timer-hp-cost').textContent = `${fmtKr2.format(calc.hpTotalPerMin * elapsedMin)} kr`;
         $('timer-el-cost').textContent = `${fmtKr2.format(calc.elTotalPerMin * elapsedMin)} kr`;
         $('timer-liters').textContent = `${fmtNum1.format(calc.flowLPerMin * elapsedMin)} liter förbrukat`;
@@ -1230,28 +1289,53 @@
           renderChart();
         });
 
-        // Timer
+        // Timer (wall-clock based)
         $('timer-toggle-btn').addEventListener('click', () => {
+          const now = Date.now();
           if (state.timerRunning) {
+            if (state.timerStartedAt !== null) {
+              state.timerAccumulatedMs += Math.max(0, now - state.timerStartedAt);
+            }
+            state.timerStartedAt = null;
             state.timerRunning = false;
             clearInterval(state.timerIntervalId);
+            state.timerIntervalId = null;
             $('timer-toggle-btn').textContent = 'Fortsätt';
           } else {
+            if (state.timerFirstStartedAt === null) {
+              state.timerFirstStartedAt = now;
+            }
+            state.timerStartedAt = now;
             state.timerRunning = true;
             $('timer-toggle-btn').textContent = 'Pausa';
-            state.timerIntervalId = setInterval(() => {
-              state.timerSeconds += 1;
-              renderTimerDisplay(calculateCosts(state.spotPriceExclVat, state.outdoorTemp));
-            }, 1000);
+            startTimerLoop();
           }
+          saveTimerState();
+          renderTimerDisplay(calculateCosts(state.spotPriceExclVat, state.outdoorTemp));
         });
         $('timer-reset-btn').addEventListener('click', () => {
           state.timerRunning = false;
           clearInterval(state.timerIntervalId);
-          state.timerSeconds = 0;
+          state.timerIntervalId = null;
+          state.timerStartedAt = null;
+          state.timerFirstStartedAt = null;
+          state.timerAccumulatedMs = 0;
           $('timer-toggle-btn').textContent = 'Starta';
+          saveTimerState();
           renderTimerDisplay(calculateCosts(state.spotPriceExclVat, state.outdoorTemp));
         });
+
+        // Immediately catch up timer & clock when phone wakes or tab returns to foreground
+        const handleWake = () => {
+          tickClock();
+          if (state.timerRunning) {
+            renderTimerDisplay(calculateCosts(state.spotPriceExclVat, state.outdoorTemp));
+          }
+        };
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) handleWake();
+        });
+        window.addEventListener('focus', handleWake);
 
         // Settings inputs
         $('input-seconds-per-liter').addEventListener('input', (e) => {
@@ -1367,6 +1451,7 @@
       } catch (_) {}
       applyViewMode();
       applySimpleMetricButtons();
+      restoreTimerState();
       wireEvents();
       tickClock();
       setInterval(tickClock, 1000);
